@@ -803,12 +803,279 @@
     "Generating engineering notes..."
   ];
 
+  const BUILDING_FACTORS = {
+    "Commercial Office": {
+      mech: 1.15, elec: 1.1, plum: 0.85, fire: 1.0, lowv: 1.1, sanitary: 0.9
+    },
+    "Residential High-Rise": {
+      mech: 0.95, elec: 0.95, plum: 1.25, fire: 1.0, lowv: 0.85, sanitary: 1.2
+    },
+    "Industrial / Warehouse": {
+      mech: 0.85, elec: 1.2, plum: 0.55, fire: 1.1, lowv: 0.75, sanitary: 0.7
+    },
+    "Healthcare / Hospital": {
+      mech: 1.45, elec: 1.35, plum: 1.35, fire: 1.15, lowv: 1.25, sanitary: 1.2
+    },
+    "Retail / Mall": {
+      mech: 1.2, elec: 1.15, plum: 0.95, fire: 1.05, lowv: 1.0, sanitary: 0.95
+    },
+    "Mixed-Use": {
+      mech: 1.15, elec: 1.1, plum: 1.0, fire: 1.05, lowv: 1.0, sanitary: 1.0
+    },
+    "Data Center": {
+      mech: 1.7, elec: 1.8, plum: 0.35, fire: 1.2, lowv: 1.35, sanitary: 0.45
+    },
+    "School / Educational": {
+      mech: 1.0, elec: 1.0, plum: 0.95, fire: 1.0, lowv: 0.95, sanitary: 0.95
+    },
+    "Hotel / Hospitality": {
+      mech: 1.2, elec: 1.05, plum: 1.3, fire: 1.05, lowv: 1.0, sanitary: 1.2
+    }
+  };
+
+  function getLocationFactor(location = "") {
+    const l = location.toLowerCase();
+
+    if (/(new york|san francisco|los angeles|chicago|seattle|usa|united states|canada|toronto|vancouver|london|uk|united kingdom|sydney|melbourne|australia|singapore|dubai|uae|zurich|tokyo)/.test(l)) {
+      return 1.22;
+    }
+    if (/(philippines|manila|cebu|davao|quezon city|cavite|laguna|bulacan|india|vietnam|indonesia|thailand|malaysia)/.test(l)) {
+      return 0.78;
+    }
+    if (/(middle east|qatar|kuwait|saudi|riyadh|jeddah)/.test(l)) {
+      return 1.08;
+    }
+    if (/(europe|germany|france|netherlands|sweden|norway)/.test(l)) {
+      return 1.18;
+    }
+
+    return 1.0;
+  }
+
+  function analyzeNotes(notes = "") {
+    const n = notes.toLowerCase();
+    let multiplier = 1;
+
+    if (/green|leed|sustainable|energy efficient|energy-efficient/.test(n)) multiplier += 0.06;
+    if (/seismic|earthquake/.test(n)) multiplier += 0.04;
+    if (/existing|renovation|retrofit/.test(n)) multiplier += 0.08;
+    if (/premium|high-end|hospital grade|mission critical/.test(n)) multiplier += 0.1;
+    if (/budget|value engineering|economy/.test(n)) multiplier -= 0.05;
+
+    return Math.max(0.8, multiplier);
+  }
+
+  function roundQty(value) {
+    if (value < 10) return Math.ceil(value);
+    if (value < 100) return Math.ceil(value / 5) * 5;
+    return Math.ceil(value / 10) * 10;
+  }
+
+  function money(value) {
+    return Math.round(value);
+  }
+
+  function perFloorArea(totalArea, floors) {
+    return totalArea / Math.max(floors, 1);
+  }
+
+  function generateMechanical(area, floors, occupancy, factor, costFactor, noteFactor) {
+    const items = [];
+    const airHandlingUnits = Math.max(1, Math.ceil(area / 1200));
+    const fcus = Math.max(4, Math.ceil(area / 140));
+    const ductKg = roundQty(area * 3.8 * factor.mech);
+    const diffusers = roundQty(Math.max(occupancy / 6, area / 35));
+    const refrigerantPipe = roundQty(area * 0.22 * factor.mech);
+    const insulation = roundQty(area * 1.15 * factor.mech);
+    const louvers = Math.max(2, Math.ceil(floors * 1.5));
+    const controls = Math.max(1, Math.ceil(floors / 2));
+
+    items.push(
+      createItem("Air Handling Unit, packaged / modular", "M", airHandlingUnits, "units", 6800, costFactor, noteFactor),
+      createItem("Fan Coil Unit, ceiling concealed type", "M", fcus, "units", 950, costFactor, noteFactor),
+      createItem("Galvanized Sheet Metal Ductwork", "M", ductKg, "kg", 8.5, costFactor, noteFactor),
+      createItem("Supply / Return Air Diffusers & Grilles", "M", diffusers, "sets", 58, costFactor, noteFactor),
+      createItem("Refrigerant Copper Piping Set", "M", refrigerantPipe, "lm", 42, costFactor, noteFactor),
+      createItem("Closed-Cell Duct / Pipe Insulation", "M", insulation, "m²", 12, costFactor, noteFactor),
+      createItem("Fresh Air / Exhaust Louvers", "M", louvers, "units", 240, costFactor, noteFactor),
+      createItem("HVAC Controls / Thermostat Panels", "M", controls, "sets", 850, costFactor, noteFactor)
+    );
+
+    return items;
+  }
+
+  function generateElectrical(area, floors, occupancy, factor, costFactor, noteFactor) {
+    const items = [];
+    const lights = roundQty(Math.max(area / 8, occupancy * 1.1) * factor.elec);
+    const receptacles = roundQty(Math.max(area / 12, occupancy / 2) * factor.elec);
+    const wire = roundQty(area * 5.2 * factor.elec);
+    const conduits = roundQty(area * 1.9 * factor.elec);
+    const panels = Math.max(1, Math.ceil(floors / 2));
+    const transformer = Math.max(1, Math.ceil(area / 2500));
+    const breakers = roundQty(panels * 24);
+    const emergencyLights = roundQty(Math.max(area / 90, occupancy / 40));
+    const grounding = roundQty(area * 0.18);
+
+    items.push(
+      createItem("LED Lighting Fixtures, commercial grade", "E", lights, "units", 68, costFactor, noteFactor),
+      createItem("Duplex Convenience Outlets", "E", receptacles, "units", 24, costFactor, noteFactor),
+      createItem("THHN Copper Wire & Cable", "E", wire, "lm", 3.4, costFactor, noteFactor),
+      createItem("EMT / uPVC Electrical Conduits", "E", conduits, "lm", 4.8, costFactor, noteFactor),
+      createItem("Panelboards, 3Ø distribution", "E", panels, "units", 2400, costFactor, noteFactor),
+      createItem("Dry-Type Transformer", "E", transformer, "units", 6500, costFactor, noteFactor),
+      createItem("MCB / MCCB Circuit Breakers", "E", breakers, "units", 48, costFactor, noteFactor),
+      createItem("Emergency / Exit Lighting Units", "E", emergencyLights, "units", 95, costFactor, noteFactor),
+      createItem("Grounding & Bonding Materials", "E", grounding, "sets", 28, costFactor, noteFactor)
+    );
+
+    return items;
+  }
+
+  function generatePlumbing(area, floors, occupancy, factor, costFactor, noteFactor, buildingType) {
+    const items = [];
+    const wc = roundQty(Math.max(occupancy / 25, floors * 2) * factor.plum);
+    const lav = roundQty(Math.max(occupancy / 30, floors * 2) * factor.plum);
+    const floorDrains = roundQty(Math.max(area / 120, floors * 2));
+    const coldWater = roundQty(area * 0.34 * factor.plum);
+    const hotWater = /hotel|hospital|residential/i.test(buildingType) ? roundQty(area * 0.18 * factor.plum) : roundQty(area * 0.05 * factor.plum);
+    const pumps = Math.max(1, Math.ceil(floors / 10));
+    const waterTanks = Math.max(1, Math.ceil(occupancy / 400));
+    const valves = roundQty(Math.max(floors * 8, occupancy / 10));
+
+    items.push(
+      createItem("Water Closets, low-flow", "P", wc, "units", 320, costFactor, noteFactor),
+      createItem("Lavatories / Wash Basins", "P", lav, "units", 220, costFactor, noteFactor),
+      createItem("Floor Drains with Trap Primer", "P", floorDrains, "units", 48, costFactor, noteFactor),
+      createItem("PPR / Copper Cold Water Piping", "P", coldWater, "lm", 14, costFactor, noteFactor),
+      createItem("PPR / Copper Hot Water Piping", "P", hotWater, "lm", 18, costFactor, noteFactor),
+      createItem("Domestic Water Booster Pump Set", "P", pumps, "sets", 4800, costFactor, noteFactor),
+      createItem("GRP / HDPE Water Storage Tank", "P", waterTanks, "units", 6200, costFactor, noteFactor),
+      createItem("Valves, strainers, flexible connectors", "P", valves, "sets", 36, costFactor, noteFactor)
+    );
+
+    return items;
+  }
+
+  function generateFireProtection(area, floors, occupancy, factor, costFactor, noteFactor) {
+    const items = [];
+    const sprinklers = roundQty(area / 12);
+    const pipes = roundQty(area * 0.28 * factor.fire);
+    const hoseCab = Math.max(2, Math.ceil(floors * 1.5));
+    const pump = 1;
+    const extinguishers = roundQty(Math.max(area / 200, floors * 2));
+    const alarmDevices = roundQty(Math.max(area / 150, occupancy / 20));
+
+    items.push(
+      createItem("Automatic Sprinkler Heads", "FP", sprinklers, "units", 22, costFactor, noteFactor),
+      createItem("Black Steel Fire Protection Piping", "FP", pipes, "lm", 19, costFactor, noteFactor),
+      createItem("Fire Hose Cabinets", "FP", hoseCab, "units", 420, costFactor, noteFactor),
+      createItem("Fire Pump Set", "FP", pump, "set", 18500, costFactor, noteFactor),
+      createItem("Portable Fire Extinguishers", "FP", extinguishers, "units", 65, costFactor, noteFactor),
+      createItem("Flow Switches / Alarm Devices", "FP", alarmDevices, "units", 85, costFactor, noteFactor)
+    );
+
+    return items;
+  }
+
+  function generateLowVoltage(area, floors, occupancy, factor, costFactor, noteFactor) {
+    const items = [];
+    const dataOutlets = roundQty(Math.max(occupancy * 0.7, area / 15) * factor.lowv);
+    const cable = roundQty(area * 1.5 * factor.lowv);
+    const racks = Math.max(1, Math.ceil(floors / 4));
+    const cctv = roundQty(Math.max(area / 180, floors * 3));
+    const wap = roundQty(Math.max(area / 250, occupancy / 40));
+    const access = roundQty(Math.max(floors * 2, 4));
+
+    items.push(
+      createItem("CAT6 Data Outlets", "LV", dataOutlets, "points", 46, costFactor, noteFactor),
+      createItem("Structured Cabling, CAT6 / Fiber backbone", "LV", cable, "lm", 3.8, costFactor, noteFactor),
+      createItem("Network Racks / Cabinets", "LV", racks, "units", 980, costFactor, noteFactor),
+      createItem("CCTV Cameras", "LV", cctv, "units", 145, costFactor, noteFactor),
+      createItem("Wireless Access Points", "LV", wap, "units", 220, costFactor, noteFactor),
+      createItem("Access Control Readers / Devices", "LV", access, "units", 310, costFactor, noteFactor)
+    );
+
+    return items;
+  }
+
+  function generateSanitary(area, floors, occupancy, factor, costFactor, noteFactor) {
+    const items = [];
+    const soilPipe = roundQty(area * 0.2 * factor.sanitary);
+    const wastePipe = roundQty(area * 0.26 * factor.sanitary);
+    const ventPipe = roundQty(area * 0.12 * factor.sanitary);
+    const manholes = Math.max(2, Math.ceil(floors / 3));
+    const cleanouts = roundQty(Math.max(floors * 6, occupancy / 15));
+    const greaseTrap = Math.max(0, /retail|hotel|hospital/i.test(document.getElementById('buildingType').value) ? 1 : 0);
+
+    items.push(
+      createItem("uPVC Soil Pipe", "SS", soilPipe, "lm", 11, costFactor, noteFactor),
+      createItem("uPVC Waste Pipe", "SS", wastePipe, "lm", 9, costFactor, noteFactor),
+      createItem("uPVC Vent Pipe", "SS", ventPipe, "lm", 8, costFactor, noteFactor),
+      createItem("Inspection Chambers / Manholes", "SS", manholes, "units", 540, costFactor, noteFactor),
+      createItem("Cleanouts", "SS", cleanouts, "units", 22, costFactor, noteFactor)
+    );
+
+    if (greaseTrap > 0) {
+      items.push(createItem("Grease Trap Assembly", "SS", greaseTrap, "unit", 1800, costFactor, noteFactor));
+    }
+
+    return items;
+  }
+
+  function createItem(description, discipline, quantity, unit, unitCost, costFactor, noteFactor) {
+    const q = Number(quantity);
+    const uc = money(unitCost * costFactor * noteFactor);
+    return {
+      description,
+      discipline,
+      quantity: q,
+      unit,
+      unitCost: uc,
+      totalCost: money(q * uc)
+    };
+  }
+
+  function trimItems(items, min = 15, max = 25) {
+    if (items.length <= max) return items;
+    return items
+      .sort((a, b) => b.totalCost - a.totalCost)
+      .slice(0, max);
+  }
+
+  function buildEngineeringNotes(buildingType, area, floors, occupancy, location, selectedCodes, noteFactor) {
+    const notes = [];
+
+    notes.push(
+      `Estimate is based on a ${buildingType || 'building'} with approximately ${Number(area).toLocaleString()} m² gross floor area, ${floors} floor(s), and an assumed occupancy of ${occupancy} person(s).`
+    );
+
+    notes.push(
+      `Quantities are conceptual takeoff values derived from floor area, occupancy density, and selected disciplines (${selectedCodes.join(', ')}), and should be validated against actual architectural and MEP drawings before procurement or tender.`
+    );
+
+    if (location) {
+      notes.push(
+        `Regional pricing has been adjusted using a location factor for ${location}, while special project notes were applied as a complexity modifier of about ${noteFactor.toFixed(2)}x.`
+      );
+    } else {
+      notes.push(
+        `Regional pricing uses a generic market basis because no specific project location was provided.`
+      );
+    }
+
+    notes.push(
+      `Final sizing for equipment, feeder capacity, pump duty, pipe diameters, and code compliance must still be checked by the licensed engineer of record.`
+    );
+
+    return notes.join(' ');
+  }
+
   async function generateTakeoff() {
     const projName = document.getElementById('projName').value.trim();
     const buildingType = document.getElementById('buildingType').value;
-    const floorArea = document.getElementById('floorArea').value;
-    const floors = document.getElementById('floors').value;
-    const occupancy = document.getElementById('occupancy').value;
+    const floorArea = Number(document.getElementById('floorArea').value);
+    const floors = Number(document.getElementById('floors').value) || 1;
+    const occupancy = Number(document.getElementById('occupancy').value) || Math.ceil(floorArea / 10);
     const location = document.getElementById('location').value.trim();
     const notes = document.getElementById('notes').value.trim();
 
@@ -818,84 +1085,91 @@
     }
 
     const disciplines = [];
-    if (document.getElementById('dM').checked) disciplines.push('Mechanical/HVAC');
-    if (document.getElementById('dE').checked) disciplines.push('Electrical');
-    if (document.getElementById('dP').checked) disciplines.push('Plumbing');
-    if (document.getElementById('dFP').checked) disciplines.push('Fire Protection');
-    if (document.getElementById('dLS').checked) disciplines.push('Low Voltage/Communications');
-    if (document.getElementById('dSS').checked) disciplines.push('Sanitary/Drainage');
+    const selectedCodes = [];
+
+    if (document.getElementById('dM').checked) { disciplines.push('Mechanical/HVAC'); selectedCodes.push('M'); }
+    if (document.getElementById('dE').checked) { disciplines.push('Electrical'); selectedCodes.push('E'); }
+    if (document.getElementById('dP').checked) { disciplines.push('Plumbing'); selectedCodes.push('P'); }
+    if (document.getElementById('dFP').checked) { disciplines.push('Fire Protection'); selectedCodes.push('FP'); }
+    if (document.getElementById('dLS').checked) { disciplines.push('Low Voltage/Communications'); selectedCodes.push('LV'); }
+    if (document.getElementById('dSS').checked) { disciplines.push('Sanitary/Drainage'); selectedCodes.push('SS'); }
 
     if (disciplines.length === 0) {
       alert('Select at least one discipline.');
       return;
     }
 
-    // UI state
     document.getElementById('generateBtn').disabled = true;
     document.getElementById('btnText').textContent = 'Generating...';
     document.getElementById('emptyState').style.display = 'none';
     document.getElementById('resultBlock').classList.remove('visible');
     document.getElementById('loader').classList.add('active');
 
-    // Animate loader steps
     let stepIdx = 0;
     const stepInterval = setInterval(() => {
       if (stepIdx < LOADER_STEPS.length) {
         document.getElementById('loaderStep').textContent = LOADER_STEPS[stepIdx++];
       }
-    }, 700);
-
-    const prompt = `You are a senior MEP (Mechanical, Electrical, Plumbing) estimator and licensed engineer. Generate a detailed material takeoff for the following project.
-
-PROJECT DETAILS:
-- Project Name: ${projName || 'Unnamed Project'}
-- Building Type: ${buildingType}
-- Floor Area: ${floorArea} m²
-- Number of Floors: ${floors || 'Not specified'}
-- Occupancy Load: ${occupancy || 'Not specified'} persons
-- Location/Region: ${location || 'International (generic)'}
-- Disciplines: ${disciplines.join(', ')}
-- Special Notes: ${notes || 'None'}
-
-Return ONLY a valid JSON object (no markdown, no preamble) with this exact structure:
-{
-  "summary": {
-    "totalCost": 125000,
-    "totalItems": 24,
-    "laborEstimate": 45000,
-    "contingency": 12500
-  },
-  "items": [
-    {
-      "description": "Item name",
-      "discipline": "M",
-      "quantity": 24,
-      "unit": "units",
-      "unitCost": 450,
-      "totalCost": 10800
-    }
-  ],
-  "engineeringNotes": "2-3 sentences of professional engineering observations, assumptions made, and recommendations."
-}
-
-Discipline codes: M = Mechanical/HVAC, E = Electrical, P = Plumbing, FP = Fire Protection, LV = Low Voltage, SS = Sanitary.
-Generate 15–25 realistic line items. Use accurate quantity calculations based on floor area, floors, and occupancy. Use USD pricing typical for the specified region. Be specific — use real product/system names.`;
+    }, 350);
 
     try {
-      const response = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
-          max_tokens: 1000,
-          messages: [{ role: "user", content: prompt }]
-        })
-      });
+      await new Promise(resolve => setTimeout(resolve, 1200));
 
-      const data = await response.json();
-      const rawText = data.content.map(i => i.text || '').join('');
-      const clean = rawText.replace(/```json|```/g, '').trim();
-      const result = JSON.parse(clean);
+      const factor = BUILDING_FACTORS[buildingType] || BUILDING_FACTORS["Commercial Office"];
+      const costFactor = getLocationFactor(location);
+      const noteFactor = analyzeNotes(notes);
+
+      let items = [];
+
+      if (selectedCodes.includes('M')) {
+        items.push(...generateMechanical(floorArea, floors, occupancy, factor, costFactor, noteFactor));
+      }
+      if (selectedCodes.includes('E')) {
+        items.push(...generateElectrical(floorArea, floors, occupancy, factor, costFactor, noteFactor));
+      }
+      if (selectedCodes.includes('P')) {
+        items.push(...generatePlumbing(floorArea, floors, occupancy, factor, costFactor, noteFactor, buildingType));
+      }
+      if (selectedCodes.includes('FP')) {
+        items.push(...generateFireProtection(floorArea, floors, occupancy, factor, costFactor, noteFactor));
+      }
+      if (selectedCodes.includes('LV')) {
+        items.push(...generateLowVoltage(floorArea, floors, occupancy, factor, costFactor, noteFactor));
+      }
+      if (selectedCodes.includes('SS')) {
+        items.push(...generateSanitary(floorArea, floors, occupancy, factor, costFactor, noteFactor));
+      }
+
+      items = trimItems(items, 15, 25);
+
+      const totalCost = items.reduce((sum, item) => sum + Number(item.totalCost), 0);
+
+      let laborPct = 0.38;
+      if (selectedCodes.includes('FP')) laborPct += 0.02;
+      if (selectedCodes.includes('LV')) laborPct -= 0.01;
+      if (noteFactor > 1.08) laborPct += 0.03;
+
+      const laborEstimate = money(totalCost * laborPct);
+      const contingency = money((totalCost + laborEstimate) * 0.1);
+
+      const result = {
+        summary: {
+          totalCost,
+          totalItems: items.length,
+          laborEstimate,
+          contingency
+        },
+        items,
+        engineeringNotes: buildEngineeringNotes(
+          buildingType,
+          floorArea,
+          floors,
+          occupancy,
+          location,
+          selectedCodes,
+          noteFactor
+        )
+      };
 
       clearInterval(stepInterval);
       renderResult(projName || buildingType, result);
@@ -914,13 +1188,11 @@ Generate 15–25 realistic line items. Use accurate quantity calculations based 
 
   function renderResult(name, data) {
     document.getElementById('loader').classList.remove('active');
-
-    // Title
     document.getElementById('resultTitle').textContent = name.toUpperCase();
 
-    // Summary cards
     const s = data.summary;
-    const fmt = n => '$' + Number(n).toLocaleString('en-US', {maximumFractionDigits:0});
+    const fmt = n => '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 });
+
     document.getElementById('summaryGrid').innerHTML = `
       <div class="summary-card">
         <div class="card-label">Total Material Est.</div>
@@ -930,12 +1202,12 @@ Generate 15–25 realistic line items. Use accurate quantity calculations based 
       <div class="summary-card accent2">
         <div class="card-label">Labor Estimate</div>
         <div class="card-value">${fmt(s.laborEstimate)}</div>
-        <div class="card-sub">Approx. 35–45% of material</div>
+        <div class="card-sub">Conceptual installation cost</div>
       </div>
       <div class="summary-card">
         <div class="card-label">Contingency (10%)</div>
         <div class="card-value">${fmt(s.contingency)}</div>
-        <div class="card-sub">Recommended buffer</div>
+        <div class="card-sub">Recommended estimating buffer</div>
       </div>
       <div class="summary-card">
         <div class="card-label">Total Project Est.</div>
@@ -944,36 +1216,46 @@ Generate 15–25 realistic line items. Use accurate quantity calculations based 
       </div>
     `;
 
-    // Table
-    const pillClass = { M:'pill-M', E:'pill-E', P:'pill-P', FP:'pill-M', LV:'pill-E', SS:'pill-P' };
+    const pillClass = {
+      M: 'pill-M',
+      E: 'pill-E',
+      P: 'pill-P',
+      FP: 'pill-M',
+      LV: 'pill-E',
+      SS: 'pill-P'
+    };
+
     let rows = '';
     (data.items || []).forEach(item => {
       const pill = pillClass[item.discipline] || 'pill-M';
-      rows += `<tr>
-        <td>${item.description}</td>
-        <td class="disc-tag"><span class="disc-pill ${pill}">${item.discipline}</span></td>
-        <td class="qty">${Number(item.quantity).toLocaleString()}</td>
-        <td style="color:var(--muted);font-family:'DM Mono',monospace;font-size:11px">${item.unit}</td>
-        <td class="cost">${'$' + Number(item.totalCost).toLocaleString()}</td>
-      </tr>`;
+      rows += `
+        <tr>
+          <td>${item.description}</td>
+          <td class="disc-tag"><span class="disc-pill ${pill}">${item.discipline}</span></td>
+          <td class="qty">${Number(item.quantity).toLocaleString()}</td>
+          <td style="color:var(--muted);font-family:'DM Mono',monospace;font-size:11px">${item.unit}</td>
+          <td class="cost">$${Number(item.totalCost).toLocaleString()}</td>
+        </tr>
+      `;
     });
+
     document.getElementById('takeoffBody').innerHTML = rows;
-
-    // Notes
     document.getElementById('engNotesText').textContent = data.engineeringNotes || '';
-
     document.getElementById('resultBlock').classList.add('visible');
   }
 
-  function copyResult() {
+  function copyResult(event) {
     const rows = Array.from(document.querySelectorAll('#takeoffBody tr')).map(r =>
       Array.from(r.querySelectorAll('td')).map(td => td.textContent.trim()).join('\t')
     ).join('\n');
+
     const header = 'Item\tDisc\tQty\tUnit\tCost\n';
     navigator.clipboard.writeText(header + rows).then(() => {
-      const btn = event.target;
-      btn.textContent = 'Copied!';
-      setTimeout(() => btn.textContent = 'Copy', 1500);
+      const btn = event?.target;
+      if (btn) {
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy', 1500);
+      }
     });
   }
 
